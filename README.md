@@ -72,6 +72,28 @@ build_merge_statement("dbo", "events", keys=["id"], values=["name"], delete=True
 | `build_merge_statement(schema, table, keys, values, delete)` | T-SQL `MERGE` |
 | `detect_dialect(conn)` | Infer dialect from the driver |
 
+## Note on method
+
+`upsert` builds one statement per call and runs it with `executemany`, so every
+row goes through the same prepared statement. The dialect picks the syntax:
+SQLite and PostgreSQL use `INSERT … ON CONFLICT (keys) DO UPDATE`, MySQL and
+MariaDB use `INSERT … ON DUPLICATE KEY UPDATE`, SQL Server uses a single-row
+`MERGE` over a `VALUES` source. Only the non-key columns are written on a match;
+when a row carries nothing but its key columns, SQLite and PostgreSQL fall back
+to `DO NOTHING`. The dialect is read from the driver's module name (`sqlite3`,
+`psycopg2`, `pyodbc`, …); pass `dialect=` for a driver it doesn't know, or it
+defaults to SQLite.
+
+The database does the matching, so `keys` must already be a unique or primary
+key on the table. Without that constraint PostgreSQL and SQLite raise on the
+`ON CONFLICT` target and MySQL inserts a duplicate. `upsert` neither creates nor
+checks the constraint. Every row in a call has to share the same columns: the
+column list comes from the first row and the statement is reused for the rest.
+Values pass straight through as DB-API parameters, so the driver and database
+do the typing. For large batches a set-based path is faster, staging the rows
+and running one `MERGE` or using the database's bulk loader;
+`build_merge_statement` builds the staging-table form for SQL Server.
+
 ## R version
 
 The original R implementation (SQL Server `MERGE` via DBI) lives at
